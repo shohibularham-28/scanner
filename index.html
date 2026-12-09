@@ -35,6 +35,11 @@ label span{width:78px}input[type=range]{flex:1;accent-color:var(--ac)}
 .it img{width:52px;height:68px;object-fit:cover;border-radius:6px;border:1px solid var(--bd);background:#fff;flex:none}
 .it .i{flex:1;min-width:0;font-size:13px;color:var(--mut)}.it b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx);font-size:15px}
 .it a.btn,.it button.btn{font-size:13px;min-height:36px;padding:6px 10px;text-decoration:none;flex:none}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.pc{border:1px solid var(--bd);border-radius:10px;padding:6px;text-align:center;background:var(--bg)}
+.pc img{width:100%;height:110px;object-fit:contain;background:#fff;border-radius:6px;display:block}
+.pc small{display:block;margin:4px 0;color:var(--mut)}
+.pc .pb{display:flex;gap:4px}.pc .pb button{flex:1;min-height:36px;padding:2px;font-size:15px}
 </style>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#1a73e8">
@@ -110,11 +115,12 @@ label span{width:78px}input[type=range]{flex:1;accent-color:var(--ac)}
 
 <section id="pgSec" class="card hide">
   <strong id="pgN"></strong>
-  <div class="thumbs" id="thumbs" style="margin:10px 0"></div>
+  <div id="editBar" class="row hide" style="align-items:center;margin:6px 0"><span class="hint" id="editTx" style="flex:3;margin:0"></span><button class="btn" id="editX" style="min-height:36px;padding:6px 10px">Batal</button></div>
+  <div class="pgrid" id="thumbs" style="margin:10px 0"></div>
   <input class="in" id="ttl" placeholder="Judul dokumen (opsional)">
   <div class="row">
     <button class="btn" id="newp">＋ Halaman Baru</button>
-    <button class="btn" id="del">Hapus Terakhir</button>
+    
     <button class="btn p" id="pdf">Simpan PDF</button>
   </div>
   <button class="btn p" id="cloud" style="width:100%;margin-top:8px">☁️ Simpan ke Cloud (gambar + PDF)</button>
@@ -122,6 +128,7 @@ label span{width:78px}input[type=range]{flex:1;accent-color:var(--ac)}
 </section>
 <section id="histSec" class="card hide">
   <div class="row" style="align-items:center"><strong style="flex:3">Riwayat Scan (Cloud)</strong><button class="btn" id="refH" style="min-height:36px;padding:6px 10px">↻</button></div>
+  <p class="hint" id="histNote" style="margin:6px 0"></p>
   <div id="hist" class="hint"></div>
 </section>
 </main>
@@ -419,20 +426,50 @@ $('rot').onclick=()=>{rot=(rot+1)%4;render()};
 $('redo').onclick=()=>{show('resSec',false);show('cropSec',true);drawCrop()};
 
 /* ---------- Halaman ---------- */
+let edit=null;
+function bake(p){
+  return new Promise((res,rej)=>{
+    const im=new Image(),u=URL.createObjectURL(p.orig);
+    im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('Gagal memutar gambar'))};
+    im.onload=()=>{
+      const sw=p.rot%2===1,c=document.createElement('canvas');c.width=sw?im.height:im.width;c.height=sw?im.width:im.height;
+      const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(p.rot*Math.PI/2);x.drawImage(im,-im.width/2,-im.height/2);
+      URL.revokeObjectURL(u);c.toBlob(b=>res({b,w:c.width,h:c.height}),'image/jpeg',.95)};
+    im.src=u});
+}
+async function rotatePage(i){
+  const p=pages[i];p.rot=(p.rot+1)%4;
+  if(p.rot===0){p.blob=p.orig;p.w=p.ow;p.h=p.oh}
+  else{const r=await bake(p);p.blob=r.b;p.w=r.w;p.h=r.h}
+  URL.revokeObjectURL(p.url);p.url=URL.createObjectURL(p.blob);refresh();
+}
+function movePage(i,d){const j=i+d;if(j<0||j>=pages.length)return;[pages[i],pages[j]]=[pages[j],pages[i]];refresh()}
+function dropPage(i){const p=pages.splice(i,1)[0];URL.revokeObjectURL(p.url);refresh()}
+function resetPages(){pages.forEach(p=>URL.revokeObjectURL(p.url));pages=[];edit=null;$('ttl').value='';refresh()}
 function refresh(){
   show('pgSec',pages.length>0);
   $('pgN').textContent=pages.length+' halaman';
-  $('thumbs').innerHTML='';
-  pages.forEach(p=>{const i=new Image();i.src=p.url;$('thumbs').appendChild(i)});
+  show('editBar',!!edit);if(edit)$('editTx').textContent='✏️ Mengedit: '+edit.title;
+  $('cloud').textContent=edit?'☁️ Perbarui di Cloud':'☁️ Simpan ke Cloud (gambar + PDF)';
+  const g=$('thumbs');g.textContent='';
+  pages.forEach((p,i)=>{
+    const c=document.createElement('div');c.className='pc';
+    const im=new Image();im.src=p.url;im.alt='';c.appendChild(im);
+    const s=document.createElement('small');s.textContent='Hal. '+(i+1);c.appendChild(s);
+    const r=document.createElement('div');r.className='pb';
+    [['◀',()=>movePage(i,-1),i===0],['⟳',()=>rotatePage(i),false],['▶',()=>movePage(i,1),i===pages.length-1],['🗑',()=>dropPage(i),false]].forEach(([t,f,dis])=>{
+      const b=document.createElement('button');b.className='btn';b.textContent=t;b.disabled=dis;b.onclick=f;r.appendChild(b)});
+    c.appendChild(r);g.appendChild(c);
+  });
 }
+$('editX').onclick=resetPages;
 $('add').onclick=()=>{
   $('out').toBlob(async b=>{
-    pages.push({blob:b,url:URL.createObjectURL(b),w:$('out').width,h:$('out').height});
+    pages.push({blob:b,orig:b,url:URL.createObjectURL(b),w:$('out').width,h:$('out').height,ow:$('out').width,oh:$('out').height,rot:0});
     refresh();show('resSec',false);show('start',true);$('pgSec').scrollIntoView({behavior:'smooth'});
   },'image/jpeg',.92);
 };
 $('newp').onclick=()=>{show('resSec',false);show('cropSec',false);show('start',true);$('start').scrollIntoView({behavior:'smooth'});$('camBtn').click()};
-$('del').onclick=()=>{const p=pages.pop();if(p)URL.revokeObjectURL(p.url);refresh()};
 
 /* ---------- Ekspor PDF ---------- */
 async function makePDF(){
@@ -516,34 +553,56 @@ async function doAuth(signup){
 $('login').onclick=()=>doAuth(false);$('signup').onclick=()=>doAuth(true);
 
 const up=(path,blob,type)=>api('/storage/v1/object/scans/'+path,{method:'POST',headers:{'Content-Type':type,'x-upsert':'true'},body:blob});
+function flash(t){$('histNote').textContent=t;$('histSec').scrollIntoView({behavior:'smooth'})}
 $('cloud').onclick=async()=>{
   const m=$('msg');
   if(!ses){show('authSec',true);$('authSec').scrollIntoView({behavior:'smooth'});$('authMsg').textContent='Masuk dulu untuk menyimpan ke cloud.';return}
   if(!pages.length)return;
-  const title=$('ttl').value.trim()||('Scan '+new Date().toLocaleString('id-ID'));
+  const title=$('ttl').value.trim()||(edit?edit.title:'Scan '+new Date().toLocaleString('id-ID'));
   $('cloud').disabled=true;
   try{
-    m.textContent='Membuat dokumen…';
-    const d=(await (await api('/rest/v1/documents',{method:'POST',headers:Object.assign({Prefer:'return=representation'},JH),body:JSON.stringify({title,page_count:pages.length})})).json())[0];
-    const base=ses.uid+'/'+d.id+'/',rows=[];
+    const old=edit;let id;
+    if(old)id=old.id;
+    else{m.textContent='Membuat dokumen…';id=(await (await api('/rest/v1/documents',{method:'POST',headers:Object.assign({Prefer:'return=representation'},JH),body:JSON.stringify({title,page_count:pages.length})})).json())[0].id}
+    const ver=Date.now().toString(36),base=ses.uid+'/'+id+'/',rows=[];
     for(let i=0;i<pages.length;i++){
       m.textContent='Mengunggah gambar '+(i+1)+' dari '+pages.length+'…';
-      const p=base+'page-'+(i+1)+'.jpg';await up(p,pages[i].blob,'image/jpeg');
-      rows.push({document_id:d.id,page_no:i+1,image_path:p,width:pages[i].w,height:pages[i].h});
+      const p=base+ver+'-page-'+(i+1)+'.jpg';await up(p,pages[i].blob,'image/jpeg');
+      rows.push({document_id:id,page_no:i+1,image_path:p,width:pages[i].w,height:pages[i].h});
     }
     m.textContent='Mengunggah PDF…';
-    const pp=base+'document.pdf';await up(pp,await makePDF(),'application/pdf');
+    const pp=base+ver+'-document.pdf';await up(pp,await makePDF(),'application/pdf');
+    m.textContent='Menyimpan data…';
     await api('/rest/v1/document_pages',{method:'POST',headers:JH,body:JSON.stringify(rows)});
-    await api('/rest/v1/documents?id=eq.'+d.id,{method:'PATCH',headers:JH,body:JSON.stringify({pdf_path:pp})});
-    m.textContent='✅ Tersimpan di cloud (database, gambar, dan PDF).';$('ttl').value='';loadHist();
+    if(old&&old.rows.length)await api('/rest/v1/document_pages?id=in.('+old.rows.join(',')+')',{method:'DELETE'});
+    await api('/rest/v1/documents?id=eq.'+id,{method:'PATCH',headers:JH,body:JSON.stringify({title,page_count:pages.length,pdf_path:pp})});
+    if(old){const rm=old.paths.concat(old.pdf?[old.pdf]:[]);if(rm.length){try{await api('/storage/v1/object/scans',{method:'DELETE',headers:JH,body:JSON.stringify({prefixes:rm})})}catch(e){}}}
+    resetPages();m.textContent='';
+    flash(old?'✅ Dokumen diperbarui.':'✅ Dokumen tersimpan di cloud.');loadHist();
   }catch(e){m.textContent='Gagal menyimpan: '+e.message}
   $('cloud').disabled=false;
 };
 
+async function editDoc(r){
+  if(pages.length&&!confirm('Halaman yang sedang dikerjakan akan diganti. Lanjut?'))return;
+  const note=$('histNote');note.textContent='Mengunduh halaman…';
+  try{
+    const list=r.document_pages.slice().sort((a,b)=>a.page_no-b.page_no),np=[];
+    for(const d of list){
+      const b=await (await api('/storage/v1/object/authenticated/scans/'+d.image_path)).blob(),bm=await createImageBitmap(b);
+      np.push({blob:b,orig:b,url:URL.createObjectURL(b),w:bm.width,h:bm.height,ow:bm.width,oh:bm.height,rot:0});
+      if(bm.close)bm.close();
+    }
+    pages.forEach(p=>URL.revokeObjectURL(p.url));
+    pages=np;edit={id:r.id,title:r.title,pdf:r.pdf_path,rows:list.map(d=>d.id),paths:list.map(d=>d.image_path)};
+    $('ttl').value=r.title;note.textContent='';refresh();$('pgSec').scrollIntoView({behavior:'smooth'});
+  }catch(e){note.textContent='Gagal membuka dokumen: '+e.message}
+}
+
 async function loadHist(){
   const box=$('hist');if(!ses)return;box.textContent='Memuat…';
   try{
-    const rows=await (await api('/rest/v1/documents?select=id,title,page_count,pdf_path,created_at,document_pages(page_no,image_path)&order=created_at.desc&limit=30')).json();
+    const rows=await (await api('/rest/v1/documents?select=id,title,page_count,pdf_path,created_at,document_pages(id,page_no,image_path)&order=created_at.desc&limit=30')).json();
     if(!rows.length){box.textContent='Belum ada dokumen tersimpan.';return}
     const paths=[];
     rows.forEach(r=>{r.document_pages.sort((a,b)=>a.page_no-b.page_no);r.th=r.document_pages[0]&&r.document_pages[0].image_path;if(r.th)paths.push(r.th);if(r.pdf_path)paths.push(r.pdf_path)});
@@ -561,6 +620,7 @@ async function loadHist(){
       i.append(b,new Date(r.created_at).toLocaleString('id-ID')+' · '+r.page_count+' hal');
       it.appendChild(i);
       if(u[r.pdf_path]){const a=document.createElement('a');a.className='btn p';a.textContent='PDF';a.href=u[r.pdf_path];a.target='_blank';a.rel='noopener';it.appendChild(a)}
+      const ed=document.createElement('button');ed.className='btn';ed.textContent='✏️';ed.onclick=()=>editDoc(r);it.appendChild(ed);
       const x=document.createElement('button');x.className='btn';x.textContent='🗑';x.onclick=()=>delDoc(r);it.appendChild(x);
       box.appendChild(it);
     });
