@@ -83,9 +83,9 @@ label span{width:78px}input[type=range]{flex:1;accent-color:var(--ac)}
 
 <section id="cropSec" class="card hide">
   <canvas id="crop"></canvas>
-  <p class="hint">Geser 4 titik biru ke sudut kertas.</p>
+  <p class="hint" id="autoMsg">Geser 4 titik biru ke sudut kertas.</p>
   <div class="row" style="margin-top:10px">
-    <button class="btn" id="auto">Deteksi Ulang</button>
+    <button class="btn" id="auto">🔄 Deteksi Lain</button>
     <button class="btn p" id="go">Potong dan Luruskan ➜</button>
   </div>
 </section>
@@ -141,7 +141,7 @@ async function load(f){
   const r=Math.min(1,MAXSRC/Math.max(bmp.width,bmp.height));
   src=document.createElement('canvas');src.width=Math.round(bmp.width*r);src.height=Math.round(bmp.height*r);
   src.getContext('2d').drawImage(bmp,0,0,src.width,src.height);
-  pts=detect();rot=0;
+  cands=detectAll();ci=0;pts=cands[0].map(p=>({x:p.x,y:p.y}));rot=0;$('autoMsg').textContent='Terdeteksi otomatis. Geser titik jika kurang pas.';
   show('start',false);show('resSec',false);show('cropSec',true);drawCrop();
   $('cropSec').scrollIntoView({behavior:'smooth'});
 }
@@ -167,39 +167,143 @@ $('snap').onclick=()=>{
   c.toBlob(b=>load(b),'image/jpeg',.95);
 };
 
-/* ---------- Deteksi tepi kertas ---------- */
-function detect(){
-  const W=src.width,H=src.height,k=Math.min(1,320/Math.max(W,H));
-  const w=Math.round(W*k),h=Math.round(H*k);
-  const c=document.createElement('canvas');c.width=w;c.height=h;
-  const x=c.getContext('2d',{willReadFrequently:true});x.filter='blur(2px)';x.drawImage(src,0,0,w,h);
-  const d=x.getImageData(0,0,w,h).data,g=new Uint8Array(w*h),hist=new Array(256).fill(0);
-  for(let i=0;i<w*h;i++){const v=(d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11)|0;g[i]=v;hist[v]++}
-  let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];
-  let sB=0,wB=0,best=0,T=128;
-  for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=w*h-wB;if(!wF)break;sB+=t*hist[t];
-    const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>best){best=v;T=t}}
-  const lab=new Int32Array(w*h),q=new Int32Array(w*h);let bestC=null,bestN=0,id=0;
-  for(let s=0;s<w*h;s++){
-    if(g[s]<=T||lab[s])continue;
-    id++;let qh=0,qt=0;q[qt++]=s;lab[s]=id;
-    let a=1e9,b=-1e9,cc=1e9,dd=-1e9,pa,pb,pc,pd,n=0;
-    while(qh<qt){
-      const p=q[qh++],px=p%w,py=(p/w)|0;n++;
-      const s1=px+py,s2=px-py;
-      if(s1<a){a=s1;pa=[px,py]}if(s1>b){b=s1;pb=[px,py]}
-      if(s2>dd){dd=s2;pd=[px,py]}if(s2<cc){cc=s2;pc=[px,py]}
-      if(px>0&&g[p-1]>T&&!lab[p-1]){lab[p-1]=id;q[qt++]=p-1}
-      if(px<w-1&&g[p+1]>T&&!lab[p+1]){lab[p+1]=id;q[qt++]=p+1}
-      if(py>0&&g[p-w]>T&&!lab[p-w]){lab[p-w]=id;q[qt++]=p-w}
-      if(py<h-1&&g[p+w]>T&&!lab[p+w]){lab[p+w]=id;q[qt++]=p+w}
-    }
-    if(n>bestN){bestN=n;bestC=[pa,pd,pb,pc]}
+/* ---------- Deteksi tepi kertas (pintar) ---------- */
+let cands=[],ci=0;
+function otsu(v,n){const hs=new Array(256).fill(0);for(let i=0;i<n;i++)hs[v[i]]++;let sum=0;for(let i=0;i<256;i++)sum+=i*hs[i];let sB=0,wB=0,best=-1,T=128;
+  for(let t=0;t<256;t++){wB+=hs[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=t*hs[t];const mB=sB/wB,mF=(sum-sB)/wF,s=wB*wF*(mB-mF)*(mB-mF);if(s>best){best=s;T=t}}return T}
+function morph(m,w,h,r,dil){
+  const t=new Uint8Array(w*h),o=new Uint8Array(w*h),e=dil?0:1;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=e;for(let k=-r;k<=r;k++){const xx=x+k,a=xx<0||xx>=w?e:m[y*w+xx];if(dil?a:!a){v=dil?1:0;break}}t[y*w+x]=v}
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=e;for(let k=-r;k<=r;k++){const yy=y+k,a=yy<0||yy>=h?e:t[yy*w+x];if(dil?a:!a){v=dil?1:0;break}}o[y*w+x]=v}
+  return o}
+function big(m,w,h){
+  const n=w*h,lab=new Int32Array(n),q=new Int32Array(n);let best=0,bs=0,id=0;
+  for(let s=0;s<n;s++){if(!m[s]||lab[s])continue;id++;let qh=0,qt=0;q[qt++]=s;lab[s]=id;
+    while(qh<qt){const p=q[qh++],x=p%w;
+      if(x>0&&m[p-1]&&!lab[p-1]){lab[p-1]=id;q[qt++]=p-1}
+      if(x<w-1&&m[p+1]&&!lab[p+1]){lab[p+1]=id;q[qt++]=p+1}
+      if(p>=w&&m[p-w]&&!lab[p-w]){lab[p-w]=id;q[qt++]=p-w}
+      if(p<n-w&&m[p+w]&&!lab[p+w]){lab[p+w]=id;q[qt++]=p+w}}
+    if(qt>bs){bs=qt;best=id}}
+  const o=new Uint8Array(n);if(!best)return o;for(let i=0;i<n;i++)if(lab[i]===best)o[i]=1;return o}
+function fill(m,w,h){
+  const n=w*h,r=new Uint8Array(n),q=new Int32Array(n);let qh=0,qt=0;
+  const push=p=>{if(!m[p]&&!r[p]){r[p]=1;q[qt++]=p}};
+  for(let x=0;x<w;x++){push(x);push((h-1)*w+x)}for(let y=0;y<h;y++){push(y*w);push(y*w+w-1)}
+  while(qh<qt){const p=q[qh++],x=p%w;if(x>0)push(p-1);if(x<w-1)push(p+1);if(p>=w)push(p-w);if(p<n-w)push(p+w)}
+  const o=new Uint8Array(n);for(let i=0;i<n;i++)o[i]=r[i]?0:1;return o}
+function hullOf(m,w,h){
+  const P=[];
+  for(let y=0;y<h;y++){let a=-1,b=-1;for(let x=0;x<w;x++)if(m[y*w+x]){if(a<0)a=x;b=x}if(a>=0)P.push([a,y],[b,y])}
+  for(let x=0;x<w;x++){let a=-1,b=-1;for(let y=0;y<h;y++)if(m[y*w+x]){if(a<0)a=y;b=y}if(a>=0)P.push([x,a],[x,b])}
+  P.sort((p,q)=>p[0]-q[0]||p[1]-q[1]);
+  const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const lo=[],up=[];
+  for(const p of P){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
+  for(let i=P.length-1;i>=0;i--){const p=P[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
+  lo.pop();up.pop();return lo.concat(up)}
+function ix(a,b,c,d){const d1x=b[0]-a[0],d1y=b[1]-a[1],d2x=d[0]-c[0],d2y=d[1]-c[1],den=d1x*d2y-d1y*d2x;
+  if(Math.abs(den)<1e-9)return null;const t=((c[0]-a[0])*d2y-(c[1]-a[1])*d2x)/den;return[a[0]+t*d1x,a[1]+t*d1y]}
+function polyArea(a){let s=0;for(let i=0;i<a.length;i++){const u=a[i],v=a[(i+1)%a.length];s+=u[0]*v[1]-v[0]*u[1]}return s/2}
+// sederhanakan hull jadi segiempat terkecil yang masih melingkupi (hapus sisi yang paling sedikit menambah luas)
+function quad4(H){
+  let p=H.slice();if(p.length<4)return null;
+  while(p.length>4){
+    const n=p.length,sg=Math.sign(polyArea(p))||1;let bi=-1,bc=1e18,bq=null;
+    for(let i=0;i<n;i++){
+      const a=p[(i-1+n)%n],b=p[i],c=p[(i+1)%n],d=p[(i+2)%n],q=ix(a,b,d,c);if(!q)continue;
+      const cx=(c[0]-b[0])*(q[1]-b[1])-(c[1]-b[1])*(q[0]-b[0]);
+      if(cx*sg>=0)continue;
+      const cost=Math.abs(cx)/2;if(cost<bc){bc=cost;bi=i;bq=q}}
+    if(bi<0)return null;
+    const j=(bi+1)%n,np=[];
+    for(let i=0;i<n;i++){if(i===bi)np.push(bq);else if(i!==j)np.push(p[i])}
+    p=np;
   }
-  if(!bestC||bestN<w*h*.15){const m=.08;return [{x:W*m,y:H*m},{x:W*(1-m),y:H*m},{x:W*(1-m),y:H*(1-m)},{x:W*m,y:H*(1-m)}]}
-  return bestC.map(p=>({x:p[0]/k,y:p[1]/k}));
+  return p}
+function order(q){
+  const cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4;
+  q=q.slice().sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));
+  let s=0;q.forEach((p,i)=>{if(p[0]+p[1]<q[s][0]+q[s][1])s=i});
+  return[0,1,2,3].map(i=>q[(s+i)%4])}
+// d = data RGBA gambar kecil -> daftar kandidat segiempat (koordinat gambar kecil), skor tertinggi dulu
+function quadsFrom(d,w,h){
+  const n=w*h,g=new Uint8Array(n),dist=new Uint8Array(n);
+  for(let i=0;i<n;i++)g[i]=(d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11)|0;
+  const b=Math.max(2,Math.round(Math.min(w,h)*.04)),med=ch=>{const a=[];for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(y<b||y>=h-b||x<b||x>=w-b)a.push(d[(y*w+x)*4+ch]);a.sort((p,q)=>p-q);return a[a.length>>1]};
+  const bg=[med(0),med(1),med(2)];
+  for(let i=0;i<n;i++)dist[i]=Math.min(255,Math.hypot(d[i*4]-bg[0],d[i*4+1]-bg[1],d[i*4+2]-bg[2])*.8)|0;
+  // ambang latar: statistik jarak warna pada bingkai tepi gambar (yang dianggap latar)
+  let sm=0,sq=0,cn=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(y<b||y>=h-b||x<b||x>=w-b){const v=dist[y*w+x];sm+=v;sq+=v*v;cn++}
+  const mu=sm/cn,sd=Math.sqrt(Math.max(0,sq/cn-mu*mu)),TB=Math.max(10,mu+4*sd);
+  const T=otsu(g,n),TD=otsu(dist,n),masks=[];
+  const mk=(a,t,gt)=>{const m=new Uint8Array(n);for(let i=0;i<n;i++)m[i]=(gt?a[i]>t:a[i]<t)?1:0;return m};
+  [0,-18,16].forEach(o=>masks.push(mk(g,T+o,true)));
+  [TB,TB*2.2,TD].forEach(t=>masks.push(mk(dist,t,true)));
+  masks.push(mk(g,T,false));
+  const r=Math.max(2,Math.round(Math.max(w,h)/110)),res=[];
+  masks.forEach(m0=>{
+    let m=morph(morph(m0,w,h,r,1),w,h,r,0);m=fill(big(m,w,h),w,h);
+    m=big(morph(morph(m,w,h,3,0),w,h,3,1),w,h);
+    let a=0;for(let i=0;i<n;i++)a+=m[i];const af=a/n;if(af<.1||af>.985)return;
+    const hl=hullOf(m,w,h),q0=quad4(hl);if(!q0)return;
+    const q=order(q0).map(p=>[Math.max(0,Math.min(w,p[0])),Math.max(0,Math.min(h,p[1]))]);
+    const qa=Math.abs(polyArea(q)),fr=a/qa;if(fr<.72||fr>1.2)return;
+    let dev=0;for(let i=0;i<4;i++){const p0=q[(i+3)%4],p1=q[i],p2=q[(i+1)%4],v1=[p0[0]-p1[0],p0[1]-p1[1]],v2=[p2[0]-p1[0],p2[1]-p1[1]];
+      const c=(v1[0]*v2[0]+v1[1]*v2[1])/(Math.hypot(...v1)*Math.hypot(...v2)+1e-9);dev=Math.max(dev,Math.abs(Math.acos(Math.max(-1,Math.min(1,c)))*180/Math.PI-90))}
+    const angS=Math.max(0,Math.min(1,1-(dev-18)/40));if(angS<=0)return;
+    res.push({q,score:Math.min(1,fr)**2*angS*(.7+.3*Math.min(1,af/.4))});
+  });
+  return res.sort((a,b)=>b.score-a.score)}
+// pertajam tiap sisi di gambar resolusi penuh: cari garis tepi terkuat di sekitar sisi, lalu cocokkan garis
+const smp=(g,W,H,x,y)=>g[Math.max(0,Math.min(H-1,Math.round(y)))*W+Math.max(0,Math.min(W-1,Math.round(x)))];
+function fitLine(P){
+  if(P.length<8)return null;let pts=P;
+  for(let it=0;it<2;it++){
+    const mx=pts.reduce((s,p)=>s+p[0],0)/pts.length,my=pts.reduce((s,p)=>s+p[1],0)/pts.length;
+    let sxx=0,sxy=0,syy=0;pts.forEach(p=>{const a=p[0]-mx,b=p[1]-my;sxx+=a*a;sxy+=a*b;syy+=b*b});
+    const th=.5*Math.atan2(2*sxy,sxx-syy),dx=Math.cos(th),dy=Math.sin(th);
+    const rs=pts.map(p=>Math.abs((p[0]-mx)*-dy+(p[1]-my)*dx)),so=rs.slice().sort((a,b)=>a-b),lim=Math.max(1.5,so[so.length>>1]*2.5);
+    const keep=pts.filter((p,i)=>rs[i]<=lim);
+    if(it===1||keep.length<8||keep.length===pts.length)return keep.length>=8?{p:[mx,my],d:[dx,dy]}:null;
+    pts=keep}}
+function refine(q,g,W,H){
+  const L=[];
+  for(let i=0;i<4;i++){
+    const a=q[i],b=q[(i+1)%4],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+    if(len<20){L.push(null);continue}
+    const nx=-dy/len,ny=dx/len,R=Math.max(6,Math.round(len*.025)),P=[];
+    for(let s=0;s<32;s++){
+      const t=.1+.8*s/31,px=a.x+dx*t,py=a.y+dy*t;let best=0,bd=0;
+      for(let k=-R;k<=R;k++){const v=Math.abs(smp(g,W,H,px+nx*(k+3),py+ny*(k+3))-smp(g,W,H,px+nx*(k-3),py+ny*(k-3)));if(v>best){best=v;bd=k}}
+      if(best>18)P.push([px+nx*bd,py+ny*bd]);
+    }
+    L.push(fitLine(P));
+  }
+  const lim=Math.hypot(W,H)*.04;
+  return q.map((p,i)=>{
+    const A=L[(i+3)%4],B=L[i];if(!A||!B)return p;
+    const r=ix(A.p,[A.p[0]+A.d[0],A.p[1]+A.d[1]],B.p,[B.p[0]+B.d[0],B.p[1]+B.d[1]]);
+    if(!r||Math.hypot(r[0]-p.x,r[1]-p.y)>lim)return p;
+    return{x:Math.max(0,Math.min(W,r[0])),y:Math.max(0,Math.min(H,r[1]))}})}
+
+function detectAll(){
+  const W=src.width,H=src.height,k=Math.min(1,480/Math.max(W,H)),w=Math.round(W*k),h=Math.round(H*k);
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(src,0,0,w,h);
+  const res=quadsFrom(x.getImageData(0,0,w,h).data,w,h);
+  const id=src.getContext('2d').getImageData(0,0,W,H).data,G=new Uint8Array(W*H);
+  for(let i=0;i<W*H;i++)G[i]=(id[i*4]*.3+id[i*4+1]*.59+id[i*4+2]*.11)|0;
+  const diag=Math.hypot(W,H),out=[];
+  res.forEach(r=>{
+    const q=refine(r.q.map(p=>({x:p[0]*W/w,y:p[1]*H/h})),G,W,H);
+    if(!out.some(o=>o.every((p,i)=>Math.hypot(p.x-q[i].x,p.y-q[i].y)<diag*.03)))out.push(q);
+  });
+  const m=.08;
+  return out.slice(0,4).concat([[{x:W*m,y:H*m},{x:W*(1-m),y:H*m},{x:W*(1-m),y:H*(1-m)},{x:W*m,y:H*(1-m)}]]);
 }
-$('auto').onclick=()=>{pts=detect();drawCrop()};
+$('auto').onclick=()=>{ci=(ci+1)%cands.length;pts=cands[ci].map(p=>({x:p.x,y:p.y}));drawCrop();
+  $('autoMsg').textContent='Kandidat '+(ci+1)+' dari '+cands.length+(ci===cands.length-1?' (kotak manual)':'')};
 
 /* ---------- Kanvas pemotong ---------- */
 function drawCrop(){
