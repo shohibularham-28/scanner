@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Scan IT - Pemindai Dokumen</title>
+<meta name="claude:search" content="Aplikasi pemindai dokumen untuk HP. Foto kertas dengan kamera, tepi terdeteksi otomatis, perspektif diluruskan dan bayangan dihilangkan sehingga hasilnya rata seperti scanner asli. Mirip CamScanner atau Adobe Scan. Bisa multi halaman dan ekspor PDF.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#14181f;--mut:#667085;--ac:#1a73e8;--ac-tx:#fff;--bd:#d9dde3;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101319;--card:#1a1f28;--tx:#eceff4;--mut:#9aa4b2;--ac:#5b9dff;--ac-tx:#0b0f16;--bd:#2d3542}}
+:root[data-theme="dark"]{--bg:#101319;--card:#1a1f28;--tx:#eceff4;--mut:#9aa4b2;--ac:#5b9dff;--ac-tx:#0b0f16;--bd:#2d3542}
+html{color-scheme:light dark;scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 2px}
+p.s{color:var(--mut);margin:0 0 14px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:10px;padding:11px 14px;font:inherit;font-weight:600;cursor:pointer;min-height:44px}
+.btn.p{background:var(--ac);color:var(--ac-tx);border-color:var(--ac)}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>.btn{flex:1}
+canvas{max-width:100%;display:block;margin:0 auto;border-radius:8px;touch-action:none}
+#crop{width:100%;background:#000}
+.hide{display:none!important}
+.modes{display:flex;gap:6px;margin:10px 0}.modes .btn{flex:1;padding:8px 4px;font-size:14px;min-height:40px}
+.modes .btn.on{background:var(--ac);color:var(--ac-tx);border-color:var(--ac)}
+label{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mut);margin:6px 0}
+label span{width:78px}input[type=range]{flex:1;accent-color:var(--ac)}
+.thumbs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.thumbs img{height:84px;border-radius:6px;border:2px solid var(--bd);flex:none}
+.res{overflow:auto}#out{box-shadow:0 1px 6px rgba(0,0,0,.25)}
+.hint{font-size:13px;color:var(--mut);margin:8px 0 0}
+</style>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1a73e8">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Scan IT">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<main>
+<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><img src="icon-192.png" alt="" width="44" height="44" style="border-radius:10px"><h1 style="margin:0">Scan IT</h1></div>
+<p class="s">Foto kertas, atur sudutnya, hasil otomatis rata dan bersih seperti scanner.</p>
+
+<section id="start" class="card">
+  <div class="row">
+    <button class="btn p" id="camBtn">📷 Ambil Foto</button>
+    <label class="btn" style="margin:0;color:var(--tx)"><input id="gal" type="file" accept="image/*" class="hide">🖼️ Dari Galeri</label>
+  </div>
+  <button class="btn hide" id="install" style="width:100%;margin-top:10px">⬇️ Pasang Aplikasi di HP</button>
+  <p class="hint" id="startMsg" style="color:#d93025"></p>
+  <p class="hint">Tips hasil terbaik: taruh kertas di meja berlatar gelap, cahaya merata, kamera tegak lurus di atas kertas, dan semua sudut kertas terlihat.</p>
+</section>
+
+<section id="camSec" class="card hide">
+  <video id="vid" playsinline muted autoplay style="width:100%;max-height:70vh;border-radius:8px;background:#000"></video>
+  <div class="row" style="margin-top:10px">
+    <button class="btn" id="camX">Batal</button>
+    <button class="btn p" id="snap">📸 Jepret</button>
+  </div>
+  <p class="hint">Pastikan keempat sudut kertas terlihat dan gambar tidak buram.</p>
+</section>
+
+<section id="cropSec" class="card hide">
+  <canvas id="crop"></canvas>
+  <p class="hint">Geser 4 titik biru ke sudut kertas.</p>
+  <div class="row" style="margin-top:10px">
+    <button class="btn" id="auto">Deteksi Ulang</button>
+    <button class="btn p" id="go">Potong dan Luruskan ➜</button>
+  </div>
+</section>
+
+<section id="resSec" class="card hide">
+  <div class="res"><canvas id="out"></canvas></div>
+  <div class="modes" id="modes">
+    <button class="btn on" data-m="doc">Dokumen</button>
+    <button class="btn" data-m="bw">Hitam Putih</button>
+    <button class="btn" data-m="gray">Abu</button>
+    <button class="btn" data-m="orig">Asli</button>
+  </div>
+  <label><span>Terang</span><input type="range" id="br" min="-60" max="60" value="0"></label>
+  <label><span>Kontras</span><input type="range" id="ct" min="60" max="220" value="125"></label>
+  <label id="thL" class="hide"><span>Ambang</span><input type="range" id="th" min="90" max="235" value="175"></label>
+  <div class="row" style="margin-top:10px">
+    <button class="btn" id="rot">⟳ Putar</button>
+    <button class="btn" id="redo">✂ Ubah Sudut</button>
+    <button class="btn p" id="add">＋ Simpan Halaman</button>
+  </div>
+</section>
+
+<section id="pgSec" class="card hide">
+  <strong id="pgN"></strong>
+  <div class="thumbs" id="thumbs" style="margin:10px 0"></div>
+  <div class="row">
+    <button class="btn" id="newp">＋ Halaman Baru</button>
+    <button class="btn" id="del">Hapus Terakhir</button>
+    <button class="btn p" id="pdf">Simpan PDF</button>
+  </div>
+  <div id="msg" class="hint"></div>
+</section>
+</main>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const show=(id,v)=>$(id).classList.toggle('hide',!v);
+let src=null,pts=[],drag=-1,sc=1,norm=null,warped=null,mode='doc',rot=0,pages=[];
+const MAXSRC=2400,MAXOUT=2200;
+
+/* ---------- Muat gambar ---------- */
+async function load(f){
+  if(!f)return;
+  let bmp;
+  try{bmp=await createImageBitmap(f,{imageOrientation:'from-image'})}catch(e){bmp=await createImageBitmap(f)}
+  const r=Math.min(1,MAXSRC/Math.max(bmp.width,bmp.height));
+  src=document.createElement('canvas');src.width=Math.round(bmp.width*r);src.height=Math.round(bmp.height*r);
+  src.getContext('2d').drawImage(bmp,0,0,src.width,src.height);
+  pts=detect();rot=0;
+  show('start',false);show('resSec',false);show('cropSec',true);drawCrop();
+  $('cropSec').scrollIntoView({behavior:'smooth'});
+}
+$('gal').onchange=e=>{load(e.target.files[0]);e.target.value=''};
+
+/* ---------- Kamera langsung ---------- */
+let stream=null;
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}show('camSec',false)}
+$('camBtn').onclick=async()=>{
+  const m=$('startMsg');m.textContent='';
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){m.textContent='Browser ini tidak mendukung kamera langsung. Buka halaman ini di Chrome atau Safari, atau pakai Dari Galeri.';return}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:4096},height:{ideal:2160}},audio:false});
+    $('vid').srcObject=stream;await $('vid').play();
+    show('start',false);show('camSec',true);$('camSec').scrollIntoView({behavior:'smooth'});
+  }catch(e){stopCam();show('start',true);m.textContent='Kamera tidak bisa dibuka. Izinkan akses kamera di browser (ikon gembok di address bar), atau buka halaman ini langsung di Chrome atau Safari.'}
+};
+$('camX').onclick=()=>{stopCam();show('start',true)};
+$('snap').onclick=()=>{
+  const v=$('vid');if(!v.videoWidth)return;
+  const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;
+  c.getContext('2d').drawImage(v,0,0);stopCam();
+  c.toBlob(b=>load(b),'image/jpeg',.95);
+};
+
+/* ---------- Deteksi tepi kertas ---------- */
+function detect(){
+  const W=src.width,H=src.height,k=Math.min(1,320/Math.max(W,H));
+  const w=Math.round(W*k),h=Math.round(H*k);
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d',{willReadFrequently:true});x.filter='blur(2px)';x.drawImage(src,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data,g=new Uint8Array(w*h),hist=new Array(256).fill(0);
+  for(let i=0;i<w*h;i++){const v=(d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11)|0;g[i]=v;hist[v]++}
+  let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];
+  let sB=0,wB=0,best=0,T=128;
+  for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=w*h-wB;if(!wF)break;sB+=t*hist[t];
+    const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>best){best=v;T=t}}
+  const lab=new Int32Array(w*h),q=new Int32Array(w*h);let bestC=null,bestN=0,id=0;
+  for(let s=0;s<w*h;s++){
+    if(g[s]<=T||lab[s])continue;
+    id++;let qh=0,qt=0;q[qt++]=s;lab[s]=id;
+    let a=1e9,b=-1e9,cc=1e9,dd=-1e9,pa,pb,pc,pd,n=0;
+    while(qh<qt){
+      const p=q[qh++],px=p%w,py=(p/w)|0;n++;
+      const s1=px+py,s2=px-py;
+      if(s1<a){a=s1;pa=[px,py]}if(s1>b){b=s1;pb=[px,py]}
+      if(s2>dd){dd=s2;pd=[px,py]}if(s2<cc){cc=s2;pc=[px,py]}
+      if(px>0&&g[p-1]>T&&!lab[p-1]){lab[p-1]=id;q[qt++]=p-1}
+      if(px<w-1&&g[p+1]>T&&!lab[p+1]){lab[p+1]=id;q[qt++]=p+1}
+      if(py>0&&g[p-w]>T&&!lab[p-w]){lab[p-w]=id;q[qt++]=p-w}
+      if(py<h-1&&g[p+w]>T&&!lab[p+w]){lab[p+w]=id;q[qt++]=p+w}
+    }
+    if(n>bestN){bestN=n;bestC=[pa,pd,pb,pc]}
+  }
+  if(!bestC||bestN<w*h*.15){const m=.08;return [{x:W*m,y:H*m},{x:W*(1-m),y:H*m},{x:W*(1-m),y:H*(1-m)},{x:W*m,y:H*(1-m)}]}
+  return bestC.map(p=>({x:p[0]/k,y:p[1]/k}));
+}
+$('auto').onclick=()=>{pts=detect();drawCrop()};
+
+/* ---------- Kanvas pemotong ---------- */
+function drawCrop(){
+  const cv=$('crop'),maxW=Math.min(640,innerWidth-34);
+  sc=Math.min(maxW/src.width,(innerHeight*.62)/src.height);
+  cv.width=Math.round(src.width*sc);cv.height=Math.round(src.height*sc);cv.style.width=cv.width+'px';
+  const x=cv.getContext('2d');x.drawImage(src,0,0,cv.width,cv.height);
+  x.beginPath();pts.forEach((p,i)=>x[i?'lineTo':'moveTo'](p.x*sc,p.y*sc));x.closePath();
+  x.fillStyle='rgba(26,115,232,.18)';x.fill();x.lineWidth=2.5;x.strokeStyle='#1a73e8';x.stroke();
+  pts.forEach(p=>{x.beginPath();x.arc(p.x*sc,p.y*sc,13,0,7);x.fillStyle='#1a73e8';x.fill();x.lineWidth=3;x.strokeStyle='#fff';x.stroke()});
+}
+const cvp=e=>{const r=$('crop').getBoundingClientRect();return{x:(e.clientX-r.left)/sc*($('crop').width/r.width),y:(e.clientY-r.top)/sc*($('crop').height/r.height)}};
+$('crop').onpointerdown=e=>{
+  const m=cvp(e);let bd=1e9;
+  pts.forEach((p,i)=>{const d=Math.hypot(p.x-m.x,p.y-m.y)*sc;if(d<bd){bd=d;drag=i}});
+  if(bd>50)drag=-1;else $('crop').setPointerCapture(e.pointerId);
+};
+$('crop').onpointermove=e=>{if(drag<0)return;const m=cvp(e);
+  pts[drag]={x:Math.max(0,Math.min(src.width,m.x)),y:Math.max(0,Math.min(src.height,m.y))};drawCrop()};
+$('crop').onpointerup=()=>{drag=-1};
+
+/* ---------- Koreksi perspektif ---------- */
+function homography(dst,s){ // peta dst(rect) -> s(quad)
+  const A=[];
+  for(let i=0;i<4;i++){const[x,y]=dst[i],[u,v]=s[i];
+    A.push([x,y,1,0,0,0,-u*x,-u*y,u]);A.push([0,0,0,x,y,1,-v*x,-v*y,v])}
+  for(let i=0;i<8;i++){
+    let m=i;for(let r=i+1;r<8;r++)if(Math.abs(A[r][i])>Math.abs(A[m][i]))m=r;
+    [A[i],A[m]]=[A[m],A[i]];
+    for(let r=0;r<8;r++){if(r===i)continue;const f=A[r][i]/A[i][i];for(let c=i;c<9;c++)A[r][c]-=f*A[i][c]}
+  }
+  return A.map((r,i)=>r[8]/r[i]);
+}
+function warp(){
+  const[a,b,c,d]=pts,L=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
+  let W=Math.max(L(a,b),L(d,c)),H=Math.max(L(a,d),L(b,c));
+  const r=Math.min(1,MAXOUT/Math.max(W,H));W=Math.round(W*r);H=Math.round(H*r);
+  const h=homography([[0,0],[W,0],[W,H],[0,H]],pts.map(p=>[p.x,p.y]));
+  const sd=src.getContext('2d').getImageData(0,0,src.width,src.height).data,sw=src.width,sh=src.height;
+  const out=new ImageData(W,H),o=out.data;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const z=h[6]*x+h[7]*y+1,u=(h[0]*x+h[1]*y+h[2])/z,v=(h[3]*x+h[4]*y+h[5])/z;
+    const x0=Math.floor(u),y0=Math.floor(v),fx=u-x0,fy=v-y0,i=(y*W+x)*4;
+    if(x0<0||y0<0||x0>=sw-1||y0>=sh-1){o[i]=o[i+1]=o[i+2]=255;o[i+3]=255;continue}
+    const p=(y0*sw+x0)*4,q=p+4,s=p+sw*4,t=s+4;
+    for(let k=0;k<3;k++)o[i+k]=(sd[p+k]*(1-fx)+sd[q+k]*fx)*(1-fy)+(sd[s+k]*(1-fx)+sd[t+k]*fx)*fy;
+    o[i+3]=255;
+  }
+  return out;
+}
+
+/* ---------- Ratakan pencahayaan (hilangkan bayangan) ---------- */
+function flatten(img){
+  const W=img.width,H=img.height,k=Math.max(1,Math.max(W,H)/90),w=Math.max(8,Math.round(W/k)),h=Math.max(8,Math.round(H/k));
+  const full=document.createElement('canvas');full.width=W;full.height=H;full.getContext('2d').putImageData(img,0,0);
+  const sm=document.createElement('canvas');sm.width=w;sm.height=h;
+  const sx=sm.getContext('2d',{willReadFrequently:true});sx.imageSmoothingQuality='high';sx.drawImage(full,0,0,w,h);
+  const d=sx.getImageData(0,0,w,h);
+  // dilasi (ambil terang) agar tulisan tidak ikut jadi latar
+  for(let pass=0;pass<3;pass++){
+    const c=new Uint8ClampedArray(d.data);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(let ch=0;ch<3;ch++){
+      let m=0;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+        const xx=Math.min(w-1,Math.max(0,x+dx)),yy=Math.min(h-1,Math.max(0,y+dy));
+        const v=c[(yy*w+xx)*4+ch];if(v>m)m=v}
+      d.data[(y*w+x)*4+ch]=m;
+    }
+  }
+  sx.putImageData(d,0,0);
+  const bgc=document.createElement('canvas');bgc.width=W;bgc.height=H;
+  const bx=bgc.getContext('2d',{willReadFrequently:true});bx.imageSmoothingQuality='high';bx.filter='blur('+Math.round(k*1.5)+'px)';bx.drawImage(sm,0,0,W,H);
+  const bg=bx.getImageData(0,0,W,H).data,o=new ImageData(W,H),p=img.data,q=o.data;
+  for(let i=0;i<p.length;i+=4){
+    const g=Math.max(40,(bg[i]+bg[i+1]+bg[i+2])/3),f=255/g;
+    q[i]=Math.min(255,p[i]*f);q[i+1]=Math.min(255,p[i+1]*f);q[i+2]=Math.min(255,p[i+2]*f);q[i+3]=255;
+  }
+  return o;
+}
+
+/* ---------- Render hasil ---------- */
+function render(){
+  if(!norm)return;
+  const src0=mode==='orig'?warped:norm,W=src0.width,H=src0.height;
+  const br=+$('br').value,ct=+$('ct').value/100,th=+$('th').value;
+  const tmp=new ImageData(W,H),p=src0.data,q=tmp.data;
+  const lut=new Uint8ClampedArray(256);
+  for(let v=0;v<256;v++)lut[v]=mode==='bw'?(v>th+br?255:0):((v-128)*ct+128+br);
+  for(let i=0;i<p.length;i+=4){
+    if(mode==='orig'){q[i]=p[i];q[i+1]=p[i+1];q[i+2]=p[i+2]}
+    else if(mode==='doc'){q[i]=lut[p[i]|0];q[i+1]=lut[p[i+1]|0];q[i+2]=lut[p[i+2]|0]}
+    else{const g=lut[(p[i]*.3+p[i+1]*.59+p[i+2]*.11)|0];q[i]=q[i+1]=q[i+2]=g}
+    q[i+3]=255;
+  }
+  const t=document.createElement('canvas');t.width=W;t.height=H;t.getContext('2d').putImageData(tmp,0,0);
+  const o=$('out'),sw=rot%2===1;
+  o.width=sw?H:W;o.height=sw?W:H;
+  const x=o.getContext('2d');x.save();x.translate(o.width/2,o.height/2);x.rotate(rot*Math.PI/2);x.drawImage(t,-W/2,-H/2);x.restore();
+  o.style.width=Math.min(o.width,innerWidth-60)+'px';
+}
+$('go').onclick=()=>{
+  $('go').textContent='Memproses…';
+  setTimeout(()=>{
+    warped=warp();norm=flatten(warped);rot=0;
+    $('go').textContent='Potong dan Luruskan ➜';
+    show('cropSec',false);show('resSec',true);render();$('resSec').scrollIntoView({behavior:'smooth'});
+  },30);
+};
+$('modes').onclick=e=>{const m=e.target.dataset.m;if(!m)return;mode=m;
+  [...$('modes').children].forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  show('thL',m==='bw');render()};
+['br','ct','th'].forEach(i=>$(i).oninput=render);
+$('rot').onclick=()=>{rot=(rot+1)%4;render()};
+$('redo').onclick=()=>{show('resSec',false);show('cropSec',true);drawCrop()};
+
+/* ---------- Halaman ---------- */
+function refresh(){
+  show('pgSec',pages.length>0);
+  $('pgN').textContent=pages.length+' halaman';
+  $('thumbs').innerHTML='';
+  pages.forEach(p=>{const i=new Image();i.src=p.url;$('thumbs').appendChild(i)});
+}
+$('add').onclick=()=>{
+  $('out').toBlob(async b=>{
+    pages.push({blob:b,url:URL.createObjectURL(b),w:$('out').width,h:$('out').height});
+    refresh();show('resSec',false);show('start',true);$('pgSec').scrollIntoView({behavior:'smooth'});
+  },'image/jpeg',.92);
+};
+$('newp').onclick=()=>$('start').scrollIntoView({behavior:'smooth'});
+$('del').onclick=()=>{const p=pages.pop();if(p)URL.revokeObjectURL(p.url);refresh()};
+
+/* ---------- Ekspor PDF ---------- */
+async function makePDF(){
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const push=b=>{if(typeof b==='string')b=enc.encode(b);parts.push(b);len+=b.length};
+  const n=pages.length;
+  push('%PDF-1.4\n');
+  offs[1]=len;push('1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n');
+  offs[2]=len;push('2 0 obj\n<</Type/Pages/Count '+n+'/Kids['+pages.map((_,i)=>(3+i*3)+' 0 R').join(' ')+']>>\nendobj\n');
+  for(let i=0;i<n;i++){
+    const pg=pages[i],jpg=new Uint8Array(await pg.blob.arrayBuffer()),W=595.28,H=+(W*pg.h/pg.w).toFixed(2);
+    const id=3+i*3,cs='q '+W+' 0 0 '+H+' 0 0 cm /Im0 Do Q';
+    offs[id]=len;push(id+' 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 '+W+' '+H+']/Contents '+(id+1)+' 0 R/Resources<</XObject<</Im0 '+(id+2)+' 0 R>>>>>>\nendobj\n');
+    offs[id+1]=len;push((id+1)+' 0 obj\n<</Length '+cs.length+'>>\nstream\n'+cs+'\nendstream\nendobj\n');
+    offs[id+2]=len;push((id+2)+' 0 obj\n<</Type/XObject/Subtype/Image/Width '+pg.w+'/Height '+pg.h+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+jpg.length+'>>\nstream\n');
+    push(jpg);push('\nendstream\nendobj\n');
+  }
+  const xr=len,tot=3+n*3;
+  let x='xref\n0 '+tot+'\n0000000000 65535 f \n';
+  for(let i=1;i<tot;i++)x+=String(offs[i]).padStart(10,'0')+' 00000 n \n';
+  push(x+'trailer\n<</Size '+tot+'/Root 1 0 R>>\nstartxref\n'+xr+'\n%%EOF');
+  return new Blob(parts,{type:'application/pdf'});
+}
+$('pdf').onclick=async()=>{
+  const m=$('msg');m.textContent='Membuat PDF…';
+  try{
+    const blob=await makePDF(),file=new File([blob],'scan-'+Date.now()+'.pdf',{type:'application/pdf'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Hasil scan'});m.textContent='PDF siap dibagikan atau disimpan.';return}
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file.name;document.body.appendChild(a);a.click();a.remove();
+    m.textContent='PDF diunduh. Jika tidak terunduh, buka aplikasi di browser langsung.';
+  }catch(e){m.textContent=e&&e.name==='AbortError'?'':'Gagal membuat PDF.'}
+};
+})();
+
+/* ---------- PWA ---------- */
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
+let dip=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();dip=e;document.getElementById('install').classList.remove('hide')});
+document.getElementById('install').onclick=async()=>{if(!dip)return;dip.prompt();await dip.userChoice;dip=null;document.getElementById('install').classList.add('hide')};
+window.addEventListener('appinstalled',()=>document.getElementById('install').classList.add('hide'));
+</script>
+</body>
+</html>
