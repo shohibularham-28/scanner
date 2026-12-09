@@ -30,6 +30,11 @@ label span{width:78px}input[type=range]{flex:1;accent-color:var(--ac)}
 .thumbs img{height:84px;border-radius:6px;border:2px solid var(--bd);flex:none}
 .res{overflow:auto}#out{box-shadow:0 1px 6px rgba(0,0,0,.25)}
 .hint{font-size:13px;color:var(--mut);margin:8px 0 0}
+.in{width:100%;padding:11px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;margin:6px 0}
+.it{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--bd)}
+.it img{width:52px;height:68px;object-fit:cover;border-radius:6px;border:1px solid var(--bd);background:#fff;flex:none}
+.it .i{flex:1;min-width:0;font-size:13px;color:var(--mut)}.it b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx);font-size:15px}
+.it a.btn,.it button.btn{font-size:13px;min-height:36px;padding:6px 10px;text-decoration:none;flex:none}
 </style>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#1a73e8">
@@ -44,6 +49,18 @@ label span{width:78px}input[type=range]{flex:1;accent-color:var(--ac)}
 <main>
 <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><img src="icon-192.png" alt="" width="44" height="44" style="border-radius:10px"><h1 style="margin:0">Scan IT</h1></div>
 <p class="s">Foto kertas, atur sudutnya, hasil otomatis rata dan bersih seperti scanner.</p>
+
+<div class="row" style="margin-bottom:10px;align-items:center">
+  <span class="hint" id="acctTx" style="flex:2;margin:0"></span>
+  <button class="btn" id="acctBtn" style="flex:1;min-height:36px;padding:6px 10px"></button>
+</div>
+<section id="authSec" class="card hide">
+  <strong>Masuk / Daftar</strong>
+  <input class="in" id="em" type="email" placeholder="Email" autocomplete="email">
+  <input class="in" id="pw" type="password" placeholder="Kata sandi (min. 6 karakter)" autocomplete="current-password">
+  <div class="row"><button class="btn p" id="login">Masuk</button><button class="btn" id="signup">Daftar</button></div>
+  <p class="hint" id="authMsg"></p>
+</section>
 
 <section id="start" class="card">
   <div class="row">
@@ -94,12 +111,18 @@ label span{width:78px}input[type=range]{flex:1;accent-color:var(--ac)}
 <section id="pgSec" class="card hide">
   <strong id="pgN"></strong>
   <div class="thumbs" id="thumbs" style="margin:10px 0"></div>
+  <input class="in" id="ttl" placeholder="Judul dokumen (opsional)">
   <div class="row">
     <button class="btn" id="newp">＋ Halaman Baru</button>
     <button class="btn" id="del">Hapus Terakhir</button>
     <button class="btn p" id="pdf">Simpan PDF</button>
   </div>
+  <button class="btn p" id="cloud" style="width:100%;margin-top:8px">☁️ Simpan ke Cloud (gambar + PDF)</button>
   <div id="msg" class="hint"></div>
+</section>
+<section id="histSec" class="card hide">
+  <div class="row" style="align-items:center"><strong style="flex:3">Riwayat Scan (Cloud)</strong><button class="btn" id="refH" style="min-height:36px;padding:6px 10px">↻</button></div>
+  <div id="hist" class="hint"></div>
 </section>
 </main>
 
@@ -304,7 +327,7 @@ $('add').onclick=()=>{
     refresh();show('resSec',false);show('start',true);$('pgSec').scrollIntoView({behavior:'smooth'});
   },'image/jpeg',.92);
 };
-$('newp').onclick=()=>$('start').scrollIntoView({behavior:'smooth'});
+$('newp').onclick=()=>{show('resSec',false);show('cropSec',false);show('start',true);$('start').scrollIntoView({behavior:'smooth'});$('camBtn').click()};
 $('del').onclick=()=>{const p=pages.pop();if(p)URL.revokeObjectURL(p.url);refresh()};
 
 /* ---------- Ekspor PDF ---------- */
@@ -338,6 +361,118 @@ $('pdf').onclick=async()=>{
     m.textContent='PDF diunduh. Jika tidak terunduh, buka aplikasi di browser langsung.';
   }catch(e){m.textContent=e&&e.name==='AbortError'?'':'Gagal membuat PDF.'}
 };
+
+/* ---------- Supabase ---------- */
+const SB='https://tzaodcawtvrznkrxbetx.supabase.co',KEY='sb_publishable_u4Xs6ynQ4wG0h1kKq3kSCA_NJH-_WiS';
+let ses=null;
+try{ses=JSON.parse(localStorage.getItem('sb_ses')||'null')}catch(e){}
+function saveSes(s){ses=s;try{s?localStorage.setItem('sb_ses',JSON.stringify(s)):localStorage.removeItem('sb_ses')}catch(e){}ui();if(s)loadHist()}
+async function auth(path,body){
+  const r=await fetch(SB+'/auth/v1/'+path,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json();
+  if(!r.ok)throw new Error(j.msg||j.error_description||j.message||'Gagal');
+  return j;
+}
+const mk=j=>({access_token:j.access_token,refresh_token:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000-60000,email:j.user?j.user.email:ses&&ses.email,uid:j.user?j.user.id:ses&&ses.uid});
+async function token(){
+  if(!ses)throw new Error('Belum masuk');
+  if(Date.now()>ses.exp){
+    try{ses=mk(await auth('token?grant_type=refresh_token',{refresh_token:ses.refresh_token}));localStorage.setItem('sb_ses',JSON.stringify(ses))}
+    catch(e){saveSes(null);throw new Error('Sesi habis, silakan masuk lagi')}
+  }
+  return ses.access_token;
+}
+async function api(path,opt){
+  opt=opt||{};const t=await token();
+  const r=await fetch(SB+path,Object.assign({},opt,{headers:Object.assign({apikey:KEY,Authorization:'Bearer '+t},opt.headers||{})}));
+  if(!r.ok){let m;try{const j=await r.json();m=j.message||j.error||JSON.stringify(j)}catch(e){m=r.statusText}throw new Error(m)}
+  return r;
+}
+const JH={'Content-Type':'application/json'};
+function ui(){
+  $('acctTx').textContent=ses?'☁️ '+ses.email:'Belum masuk (data hanya di HP ini)';
+  $('acctBtn').textContent=ses?'Keluar':'Masuk';
+  if(ses)show('authSec',false);
+  show('histSec',!!ses);
+}
+$('acctBtn').onclick=()=>{
+  if(ses){saveSes(null);$('hist').textContent='';return}
+  show('authSec',$('authSec').classList.contains('hide'));
+};
+async function doAuth(signup){
+  const m=$('authMsg'),email=$('em').value.trim(),password=$('pw').value;
+  if(!email||password.length<6){m.textContent='Isi email dan kata sandi (min. 6 karakter).';return}
+  m.textContent='Memproses…';
+  try{
+    const j=await auth(signup?'signup':'token?grant_type=password',{email,password});
+    if(j.access_token){m.textContent='';saveSes(mk(j))}
+    else m.textContent='Pendaftaran berhasil. Cek email Anda untuk konfirmasi, lalu tekan Masuk.';
+  }catch(e){m.textContent=e.message==='Invalid login credentials'?'Email atau kata sandi salah (atau email belum dikonfirmasi).':e.message}
+}
+$('login').onclick=()=>doAuth(false);$('signup').onclick=()=>doAuth(true);
+
+const up=(path,blob,type)=>api('/storage/v1/object/scans/'+path,{method:'POST',headers:{'Content-Type':type,'x-upsert':'true'},body:blob});
+$('cloud').onclick=async()=>{
+  const m=$('msg');
+  if(!ses){show('authSec',true);$('authSec').scrollIntoView({behavior:'smooth'});$('authMsg').textContent='Masuk dulu untuk menyimpan ke cloud.';return}
+  if(!pages.length)return;
+  const title=$('ttl').value.trim()||('Scan '+new Date().toLocaleString('id-ID'));
+  $('cloud').disabled=true;
+  try{
+    m.textContent='Membuat dokumen…';
+    const d=(await (await api('/rest/v1/documents',{method:'POST',headers:Object.assign({Prefer:'return=representation'},JH),body:JSON.stringify({title,page_count:pages.length})})).json())[0];
+    const base=ses.uid+'/'+d.id+'/',rows=[];
+    for(let i=0;i<pages.length;i++){
+      m.textContent='Mengunggah gambar '+(i+1)+' dari '+pages.length+'…';
+      const p=base+'page-'+(i+1)+'.jpg';await up(p,pages[i].blob,'image/jpeg');
+      rows.push({document_id:d.id,page_no:i+1,image_path:p,width:pages[i].w,height:pages[i].h});
+    }
+    m.textContent='Mengunggah PDF…';
+    const pp=base+'document.pdf';await up(pp,await makePDF(),'application/pdf');
+    await api('/rest/v1/document_pages',{method:'POST',headers:JH,body:JSON.stringify(rows)});
+    await api('/rest/v1/documents?id=eq.'+d.id,{method:'PATCH',headers:JH,body:JSON.stringify({pdf_path:pp})});
+    m.textContent='✅ Tersimpan di cloud (database, gambar, dan PDF).';$('ttl').value='';loadHist();
+  }catch(e){m.textContent='Gagal menyimpan: '+e.message}
+  $('cloud').disabled=false;
+};
+
+async function loadHist(){
+  const box=$('hist');if(!ses)return;box.textContent='Memuat…';
+  try{
+    const rows=await (await api('/rest/v1/documents?select=id,title,page_count,pdf_path,created_at,document_pages(page_no,image_path)&order=created_at.desc&limit=30')).json();
+    if(!rows.length){box.textContent='Belum ada dokumen tersimpan.';return}
+    const paths=[];
+    rows.forEach(r=>{r.document_pages.sort((a,b)=>a.page_no-b.page_no);r.th=r.document_pages[0]&&r.document_pages[0].image_path;if(r.th)paths.push(r.th);if(r.pdf_path)paths.push(r.pdf_path)});
+    const u={};
+    if(paths.length){
+      const sg=await (await api('/storage/v1/object/sign/scans',{method:'POST',headers:JH,body:JSON.stringify({expiresIn:3600,paths})})).json();
+      sg.forEach(s=>{if(s.signedURL)u[s.path]=SB+'/storage/v1'+s.signedURL});
+    }
+    box.textContent='';
+    rows.forEach(r=>{
+      const it=document.createElement('div');it.className='it';
+      if(u[r.th]){const im=document.createElement('img');im.src=u[r.th];im.alt='';it.appendChild(im)}
+      const i=document.createElement('div');i.className='i';
+      const b=document.createElement('b');b.textContent=r.title;
+      i.append(b,new Date(r.created_at).toLocaleString('id-ID')+' · '+r.page_count+' hal');
+      it.appendChild(i);
+      if(u[r.pdf_path]){const a=document.createElement('a');a.className='btn p';a.textContent='PDF';a.href=u[r.pdf_path];a.target='_blank';a.rel='noopener';it.appendChild(a)}
+      const x=document.createElement('button');x.className='btn';x.textContent='🗑';x.onclick=()=>delDoc(r);it.appendChild(x);
+      box.appendChild(it);
+    });
+  }catch(e){box.textContent='Gagal memuat: '+e.message}
+}
+async function delDoc(r){
+  if(!confirm('Hapus dokumen "'+r.title+'" beserta gambar dan PDF-nya?'))return;
+  try{
+    const prefixes=r.document_pages.map(p=>p.image_path).concat(r.pdf_path?[r.pdf_path]:[]);
+    if(prefixes.length)await api('/storage/v1/object/scans',{method:'DELETE',headers:JH,body:JSON.stringify({prefixes})});
+    await api('/rest/v1/documents?id=eq.'+r.id,{method:'DELETE'});
+    loadHist();
+  }catch(e){$('hist').textContent='Gagal menghapus: '+e.message}
+}
+$('refH').onclick=loadHist;
+ui();if(ses)loadHist();
 })();
 
 /* ---------- PWA ---------- */
